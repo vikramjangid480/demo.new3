@@ -36,14 +36,27 @@ function getAllBlogs($db) {
     $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : null;
     $offset = isset($_GET['offset']) ? (int)$_GET['offset'] : 0;
     $search = isset($_GET['search']) ? sanitizeInput($_GET['search']) : null;
+    $status = isset($_GET['status']) ? sanitizeInput($_GET['status']) : null;
+    $page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
 
-    // Build query
+    // Check if this is an admin request (should show all statuses)
+    $is_admin_request = strpos($_SERVER['REQUEST_URI'], '/admin/') !== false || isset($_GET['admin']);
+    
+    // Build base query
     $query = "SELECT b.*, c.name as category_name, c.slug as category_slug 
               FROM blogs b 
               LEFT JOIN categories c ON b.category_id = c.id 
-              WHERE b.status = 'published'";
+              WHERE 1=1";
     
     $params = [];
+    
+    // Filter by status
+    if (!$is_admin_request) {
+        $query .= " AND b.status = 'published'";
+    } elseif ($status && $status !== 'all') {
+        $query .= " AND b.status = :status";
+        $params['status'] = $status;
+    }
     
     if ($category) {
         $query .= " AND c.slug = :category";
@@ -61,13 +74,25 @@ function getAllBlogs($db) {
     }
     
     if ($search) {
-        $query .= " AND MATCH(b.title, b.content, b.tags) AGAINST(:search IN NATURAL LANGUAGE MODE)";
-        $params['search'] = $search;
+        $query .= " AND (b.title LIKE :search OR b.content LIKE :search OR b.tags LIKE :search)";
+        $params['search'] = "%{$search}%";
     }
+    
+    // Get total count for pagination
+    $count_query = "SELECT COUNT(*) as total FROM ($query) as count_table";
+    $count_stmt = $db->prepare($count_query);
+    foreach ($params as $key => $value) {
+        $count_stmt->bindValue(":$key", $value);
+    }
+    $count_stmt->execute();
+    $total = $count_stmt->fetch()['total'];
     
     $query .= " ORDER BY b.created_at DESC";
     
-    if ($limit) {
+    // Handle pagination
+    if ($limit || $page > 1) {
+        if (!$limit) $limit = 10; // default limit for pagination
+        $offset = ($page - 1) * $limit;
         $query .= " LIMIT :limit OFFSET :offset";
         $params['limit'] = $limit;
         $params['offset'] = $offset;
@@ -77,7 +102,7 @@ function getAllBlogs($db) {
         $stmt = $db->prepare($query);
         
         foreach ($params as $key => $value) {
-            if ($key === 'limit' || $key === 'offset') {
+            if (in_array($key, ['limit', 'offset', 'featured'])) {
                 $stmt->bindValue(":$key", $value, PDO::PARAM_INT);
             } else {
                 $stmt->bindValue(":$key", $value);
@@ -90,7 +115,26 @@ function getAllBlogs($db) {
         // Format blogs data
         $formatted_blogs = array_map('formatBlog', $blogs);
         
-        sendResponse(['blogs' => $formatted_blogs]);
+        // Load related books for admin requests
+        if ($is_admin_request) {
+            foreach ($formatted_blogs as &$blog) {
+                $books_query = "SELECT * FROM related_books WHERE blog_id = :blog_id ORDER BY id ASC";
+                $books_stmt = $db->prepare($books_query);
+                $books_stmt->bindParam(':blog_id', $blog['id'], PDO::PARAM_INT);
+                $books_stmt->execute();
+                $blog['related_books'] = $books_stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+        }
+        
+        $response = [
+            'blogs' => $formatted_blogs,
+            'total' => (int)$total,
+            'page' => $page,
+            'limit' => $limit ?: count($formatted_blogs),
+            'total_pages' => $limit ? ceil($total / $limit) : 1
+        ];
+        
+        sendResponse($response);
         
     } catch (PDOException $e) {
         sendResponse(['error' => 'Database query failed: ' . $e->getMessage()], 500);
@@ -187,13 +231,19 @@ function formatBlog($blog) {
         'content' => $blog['content'],
         'excerpt' => $blog['excerpt'],
         'featured_image' => $blog['featured_image'],
+        'category_id' => (int)$blog['category_id'],
+        'category_name' => $blog['category_name'],
+        'category_slug' => $blog['category_slug'],
         'category' => [
             'id' => (int)$blog['category_id'],
             'name' => $blog['category_name'],
             'slug' => $blog['category_slug']
         ],
         'tags' => $blog['tags'] ? explode(',', $blog['tags']) : [],
+        'meta_title' => $blog['meta_title'] ?? '',
+        'meta_description' => $blog['meta_description'] ?? '',
         'is_featured' => (bool)$blog['is_featured'],
+        'status' => $blog['status'],
         'view_count' => (int)$blog['view_count'],
         'created_at' => $blog['created_at'],
         'updated_at' => $blog['updated_at']

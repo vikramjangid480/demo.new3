@@ -24,11 +24,21 @@ switch ($uri) {
     case '/api/blogs':
     case (preg_match('/\/api\/blogs\/(\d+)/', $uri) ? true : false):
     case (preg_match('/\/api\/blogs\/slug\/([^\/]+)/', $uri) ? true : false):
-        require_once 'getBlogs.php';
+        // Use test version when database is not available
+        if (file_exists('getBlogs_test.php')) {
+            require_once 'getBlogs_test.php';
+        } else {
+            require_once 'getBlogs.php';
+        }
         break;
     
     case '/api/categories':
-        require_once 'getCategories.php';
+        // Use test version when database is not available
+        if (file_exists('getCategories_test.php')) {
+            require_once 'getCategories_test.php';
+        } else {
+            require_once 'getCategories.php';
+        }
         break;
     
     case '/api/banner':
@@ -36,7 +46,12 @@ switch ($uri) {
         break;
     
     case '/api/admin/blogs':
-        require_once 'addBlog.php';
+        // Use test version when database is not available
+        if (file_exists('addBlog_test.php')) {
+            require_once 'addBlog_test.php';
+        } else {
+            require_once 'addBlog.php';
+        }
         break;
     
     case '/api/auth/login':

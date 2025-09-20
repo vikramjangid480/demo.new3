@@ -188,14 +188,15 @@ function addRelatedBooks($db, $blog_id, $books) {
         $delete_stmt->execute();
         
         // Add new related books
-        $insert_query = "INSERT INTO related_books (blog_id, title, purchase_link, description, price) 
-                         VALUES (:blog_id, :title, :purchase_link, :description, :price)";
+        $insert_query = "INSERT INTO related_books (blog_id, title, author, purchase_link, description, price) 
+                         VALUES (:blog_id, :title, :author, :purchase_link, :description, :price)";
         $insert_stmt = $db->prepare($insert_query);
         
         foreach ($books as $book) {
             if (isset($book['title']) && isset($book['purchase_link'])) {
                 $insert_stmt->bindParam(':blog_id', $blog_id, PDO::PARAM_INT);
                 $insert_stmt->bindParam(':title', $book['title']);
+                $insert_stmt->bindParam(':author', $book['author'] ?? '');
                 $insert_stmt->bindParam(':purchase_link', $book['purchase_link']);
                 $insert_stmt->bindParam(':description', $book['description'] ?? '');
                 $insert_stmt->bindParam(':price', $book['price'] ?? '');
